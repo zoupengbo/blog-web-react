@@ -21,6 +21,210 @@ import { LONG_AI_REQUEST_TIMEOUT_MS } from '../../../common/request';
 
 const { TextArea } = Input;
 
+/**
+ * 清理章节标题前缀中的重复“第X章”字样（纯函数，避免目录渲染时反复在组件内重建闭包）
+ */
+const formatCleanChapterTitle = (chap: any): string => {
+  if (!chap || !chap.title) return `第${chap?.chapterNumber || ''}章`;
+  const num = chap.chapterNumber;
+  const numPattern = new RegExp(`^第\\s*${num}\\s*章[\\s:：·—\\-]*`, 'i');
+  const clean = chap.title.replace(numPattern, '').trim();
+  return clean || chap.title;
+};
+
+interface ChapterTreeItemProps {
+  chap: any;
+  isActive: boolean;
+  isDeleteMode: boolean;
+  isChecked: boolean;
+  showVolumeBadge: boolean;
+  volumeNumber: number;
+  isRenaming: boolean;
+  renameValue: string;
+  onChapterSelect: (chNum: number) => void;
+  onToggleCheck: (chNum: number) => void;
+  onToggleSyncStatus: (chNum: number, isCurrentlySynced: boolean) => void;
+  onStartRename: (chNum: number, currentTitle: string) => void;
+  onRenameValueChange: (val: string) => void;
+  onConfirmRename: (chNum: number) => void;
+  onCancelRename: () => void;
+  onOpenInsertModal: (chNum: number) => void;
+  onDeleteChapter: (e: React.MouseEvent, chNum: number) => void;
+}
+
+/**
+ * 轻量记忆化目录行组件：
+ * 1. 移除每行预挂载的 Antd Popconfirm 与 4 个 Tooltip（百章目录可减少近千个浮层实例），改为原生 title 与按需 Modal.confirm；
+ * 2. 配合 React.memo 与稳定回调，切换章节时全目录仅重渲染“旧选中行 + 新选中行”2 行，其余章节零渲染。
+ */
+const ChapterTreeItem: React.FC<ChapterTreeItemProps> = React.memo(({
+  chap,
+  isActive,
+  isDeleteMode,
+  isChecked,
+  showVolumeBadge,
+  volumeNumber,
+  isRenaming,
+  renameValue,
+  onChapterSelect,
+  onToggleCheck,
+  onToggleSyncStatus,
+  onStartRename,
+  onRenameValueChange,
+  onConfirmRename,
+  onCancelRename,
+  onOpenInsertModal,
+  onDeleteChapter
+}) => {
+  const chNum = chap.chapterNumber;
+  const cleanTitle = formatCleanChapterTitle(chap);
+
+  const handleSyncBadgeClick = (e: React.MouseEvent, isCurrentlySynced: boolean) => {
+    e.stopPropagation();
+    Modal.confirm({
+      title: isCurrentlySynced
+        ? '确定将此章节标记为【未同步】吗？'
+        : '确定将此章节手动标记为【已同步草稿箱】吗？',
+      okText: '确定',
+      cancelText: '取消',
+      onOk: () => onToggleSyncStatus(chNum, isCurrentlySynced)
+    });
+  };
+
+  return (
+    <div
+      className={`tree-item ${isActive ? 'active' : ''}`}
+      onClick={() => {
+        if (isDeleteMode) {
+          onToggleCheck(chNum);
+        } else {
+          onChapterSelect(chNum);
+        }
+      }}
+    >
+      {isDeleteMode && (
+        <Checkbox
+          checked={isChecked}
+          onChange={() => onToggleCheck(chNum)}
+          style={{ marginRight: 8 }}
+          onClick={e => e.stopPropagation()}
+        />
+      )}
+      <span className="chap-num">#{chNum}</span>
+      {showVolumeBadge && (
+        <span style={{ fontSize: 10, background: '#e8e8e8', color: '#666', padding: '0px 4px', borderRadius: 4, marginRight: 4, flexShrink: 0 }}>
+          卷 {volumeNumber}
+        </span>
+      )}
+      <span className="chap-name" title={chap.title}>
+        {cleanTitle}
+      </span>
+      <span className="chap-state-badge" style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        {chap.crawlStatus === 'published' ? (
+          <span
+            title="点击手动更改同步状态"
+            onClick={(e) => handleSyncBadgeClick(e, true)}
+            style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            <Badge status="warning" text="已同步" />
+          </span>
+        ) : chap.status === 'completed' ? (
+          <span
+            title="点击手动标记为已同步"
+            onClick={(e) => handleSyncBadgeClick(e, false)}
+            style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            <Badge status="success" text={`${chap.wordCount || 0}字`} />
+          </span>
+        ) : (
+          <Badge status="default" text="待写" style={{ whiteSpace: 'nowrap' }} />
+        )}
+        {!isDeleteMode && (
+          <span className="chap-hover-actions" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            {isRenaming ? (
+              <Popover
+                trigger="click"
+                open={true}
+                onOpenChange={(visible) => {
+                  if (!visible) onCancelRename();
+                }}
+                content={
+                  <div style={{ padding: 4, display: 'flex', gap: 6, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <Input
+                      size="small"
+                      value={renameValue}
+                      onChange={(e) => onRenameValueChange(e.target.value)}
+                      onPressEnter={() => onConfirmRename(chNum)}
+                      autoFocus
+                      placeholder="输入新章节名"
+                      style={{ width: 180 }}
+                    />
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={() => onConfirmRename(chNum)}
+                    >
+                      确定
+                    </Button>
+                  </div>
+                }
+              >
+                <Button
+                  size="small"
+                  type="text"
+                  title="修改章节名字"
+                  icon={<EditOutlined />}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartRename(chNum, chap.title);
+                  }}
+                  className="chap-edit-btn"
+                  style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
+                />
+              </Popover>
+            ) : (
+              <Button
+                size="small"
+                type="text"
+                title="修改章节名字"
+                icon={<EditOutlined />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartRename(chNum, chap.title);
+                }}
+                className="chap-edit-btn"
+                style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
+              />
+            )}
+            <Button
+              size="small"
+              type="text"
+              title={`在该章（第 ${chNum} 章）之后插入新章节`}
+              icon={<PlusOutlined />}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenInsertModal(chNum);
+              }}
+              className="chap-insert-btn"
+              style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
+            />
+            <Button
+              size="small"
+              type="text"
+              danger
+              title="删除本章"
+              icon={<DeleteOutlined />}
+              onClick={(e) => onDeleteChapter(e, chNum)}
+              className="chap-delete-btn"
+              style={{ padding: 0, width: 20, height: 20, fontSize: 12, marginLeft: 2 }}
+            />
+          </span>
+        )}
+      </span>
+    </div>
+  );
+});
+
 interface EditorViewProps {
   isCruising?: boolean;
   cruiseTargetCount?: number;
@@ -366,21 +570,60 @@ export const EditorView: React.FC<EditorViewProps> = ({
     isDirtyRef.current = false;
   }, [activeChapterNum]);
 
-  const getCleanChapterTitle = (chap: any) => {
-    if (!chap || !chap.title) return `第${chap?.chapterNumber || ''}章`;
-    const num = chap.chapterNumber;
-    const numPattern = new RegExp(`^第\\s*${num}\\s*章[\\s:：·—\\-]*`, 'i');
-    const clean = chap.title.replace(numPattern, '').trim();
-    return clean || chap.title;
-  };
+  // 通过 ref 保持最新回调引用，避免 activeChapterNum/父组件渲染导致目录行 React.memo 全部失效
+  const latestCallbacksRef = React.useRef({
+    activeChapterNum,
+    flushSave: () => {},
+    onSelectChapter,
+    onToggleSyncStatus,
+    onManualRenameChapter,
+    onOpenInsertModal,
+    onDeleteChapter,
+    toggleCheckChapter: (_num: number) => {},
+    popoverRenameValue: ''
+  });
 
-  const handleChapterClick = (targetChNum: number) => {
-    if (Number(targetChNum) === Number(activeChapterNum)) return;
-    flushSave(false);
-    onSelectChapter(targetChNum);
-  };
+  const handleChapterClick = React.useCallback((targetChNum: number) => {
+    if (Number(targetChNum) === Number(latestCallbacksRef.current.activeChapterNum)) return;
+    latestCallbacksRef.current.flushSave();
+    latestCallbacksRef.current.onSelectChapter(targetChNum);
+  }, []);
 
-  // 🧠 向量长程记忆库状态
+  const handleToggleCheckStable = React.useCallback((chNum: number) => {
+    latestCallbacksRef.current.toggleCheckChapter(chNum);
+  }, []);
+
+  const handleToggleSyncStable = React.useCallback((chNum: number, isCurrentlySynced: boolean) => {
+    latestCallbacksRef.current.onToggleSyncStatus(chNum, isCurrentlySynced);
+  }, []);
+
+  const handleStartRenameStable = React.useCallback((chNum: number, currentTitle: string) => {
+    setPopoverRenameNum(chNum);
+    setPopoverRenameValue(currentTitle);
+  }, []);
+
+  const handleConfirmRenameStable = React.useCallback((chNum: number) => {
+    const val = latestCallbacksRef.current.popoverRenameValue;
+    if (val && val.trim()) {
+      latestCallbacksRef.current.onManualRenameChapter(chNum, val);
+    }
+    setPopoverRenameNum(null);
+  }, []);
+
+  const handleCancelRenameStable = React.useCallback(() => {
+    setPopoverRenameNum(null);
+  }, []);
+
+  const handleOpenInsertStable = React.useCallback((chNum: number) => {
+    latestCallbacksRef.current.onOpenInsertModal(chNum);
+  }, []);
+
+  const handleDeleteChapterStable = React.useCallback((e: React.MouseEvent, chNum: number) => {
+    latestCallbacksRef.current.onDeleteChapter(e, chNum);
+  }, []);
+
+  // 🧠 向量长程记忆库状态（按需懒加载：仅在用户切换到“记忆库”标签页时拉取，避免进入小说瞬间阻塞）
+  const [activeInfoTab, setActiveInfoTab] = React.useState<string>('w');
   const [vectorMemories, setVectorMemories] = React.useState<VectorMemoryItem[]>([]);
   const [loadingMemories, setLoadingMemories] = React.useState(false);
   const [memorySearchText, setMemorySearchText] = React.useState('');
@@ -401,9 +644,17 @@ export const EditorView: React.FC<EditorViewProps> = ({
     }
   }, [selectedNovel?.id, selectedMemoryType, memorySearchText, httpService]);
 
+  // 切换小说时重置已加载的记忆列表
   React.useEffect(() => {
-    fetchVectorMemories();
-  }, [fetchVectorMemories]);
+    setVectorMemories([]);
+  }, [selectedNovel?.id]);
+
+  // 仅当用户打开“记忆库”标签页时按需请求向量记忆，彻底消除进入编辑器时的冗余全量请求
+  React.useEffect(() => {
+    if (activeInfoTab === 'mem') {
+      fetchVectorMemories();
+    }
+  }, [activeInfoTab, fetchVectorMemories]);
 
   const handleDeleteMemoryItem = async (memId: number) => {
     try {
@@ -485,6 +736,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
       }
     }, 1200);
   };
+
+  // 每次渲染同步最新函数与状态到 ref，供稳定的目录行回调无闭包陈旧风险地调用
+  latestCallbacksRef.current = {
+    activeChapterNum,
+    flushSave: () => flushSave(false),
+    onSelectChapter,
+    onToggleSyncStatus,
+    onManualRenameChapter,
+    onOpenInsertModal,
+    onDeleteChapter,
+    toggleCheckChapter,
+    popoverRenameValue
+  };
+
+  const checkedChaptersSet = useMemo(() => new Set(checkedChapters), [checkedChapters]);
 
   if (!selectedNovel) return null;
 
@@ -874,173 +1140,31 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 )}
                 <div className="tree-scroll">
                   {filteredChapters.map(chap => {
-                    const chapVol = getChapterVolume(chap.chapterNumber, volumeInfo.volumes);
+                    const chapVol = volumeInfo.parsed
+                      ? getChapterVolume(chap.chapterNumber, volumeInfo.volumes)
+                      : { volumeNumber: 1 };
+                    const isRenamingThis = popoverRenameNum === chap.chapterNumber;
                     return (
-                      <div
+                      <ChapterTreeItem
                         key={chap.chapterNumber}
-                        className={`tree-item ${Number(chap.chapterNumber) === Number(activeChapterNum) ? 'active' : ''}`}
-                        onClick={() => {
-                          if (isDeleteMode) {
-                            toggleCheckChapter(chap.chapterNumber);
-                          } else {
-                            handleChapterClick(chap.chapterNumber);
-                          }
-                        }}
-                      >
-                        {isDeleteMode && (
-                          <Checkbox
-                            checked={checkedChapters.includes(chap.chapterNumber)}
-                            onChange={() => toggleCheckChapter(chap.chapterNumber)}
-                            style={{ marginRight: 8 }}
-                            onClick={e => e.stopPropagation()}
-                          />
-                        )}
-                        <span className="chap-num">#{chap.chapterNumber}</span>
-                        {volumeInfo.parsed && (
-                          <span style={{ fontSize: 10, background: '#e8e8e8', color: '#666', padding: '0px 4px', borderRadius: 4, marginRight: 4, flexShrink: 0 }}>
-                            卷 {chapVol.volumeNumber}
-                          </span>
-                        )}
-                        <span className="chap-name" title={chap.title}>
-                          {getCleanChapterTitle(chap)}
-                        </span>
-                        <span className="chap-state-badge" style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                          {chap.crawlStatus === 'published' ? (
-                            <Popconfirm
-                              title="确定将此章节标记为【未同步】吗？"
-                              okText="确定"
-                              cancelText="取消"
-                              onConfirm={(e) => {
-                                e?.stopPropagation();
-                                onToggleSyncStatus(chap.chapterNumber, true);
-                              }}
-                              onCancel={(e) => e?.stopPropagation()}
-                            >
-                              <span onClick={(e) => e.stopPropagation()}>
-                                <Tooltip title="点击手动更改同步状态">
-                                  <Badge status="warning" text="已同步" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} />
-                                </Tooltip>
-                              </span>
-                            </Popconfirm>
-                          ) : chap.status === 'completed' ? (
-                            <Popconfirm
-                              title="确定将此章节手动标记为【已同步草稿箱】吗？"
-                              okText="确定"
-                              cancelText="取消"
-                              onConfirm={(e) => {
-                                e?.stopPropagation();
-                                onToggleSyncStatus(chap.chapterNumber, false);
-                              }}
-                              onCancel={(e) => e?.stopPropagation()}
-                            >
-                              <span onClick={(e) => e.stopPropagation()}>
-                                <Tooltip title="点击手动标记为已同步">
-                                  <Badge status="success" text={`${chap.wordCount || 0}字`} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} />
-                                </Tooltip>
-                              </span>
-                            </Popconfirm>
-                          ) : (
-                            <Badge status="default" text="待写" style={{ whiteSpace: 'nowrap' }} />
-                          )}
-                          {!isDeleteMode && (
-                            <span className="chap-hover-actions" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                              {popoverRenameNum === chap.chapterNumber ? (
-                                <Popover
-                                  trigger="click"
-                                  open={true}
-                                  onOpenChange={(visible) => {
-                                    if (!visible) setPopoverRenameNum(null);
-                                  }}
-                                  content={
-                                    <div style={{ padding: 4, display: 'flex', gap: 6, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                      <Input
-                                        size="small"
-                                        value={popoverRenameValue}
-                                        onChange={(e) => setPopoverRenameValue(e.target.value)}
-                                        onPressEnter={() => {
-                                          if (popoverRenameValue.trim()) {
-                                            onManualRenameChapter(chap.chapterNumber, popoverRenameValue);
-                                          }
-                                          setPopoverRenameNum(null);
-                                        }}
-                                        autoFocus
-                                        placeholder="输入新章节名"
-                                        style={{ width: 180 }}
-                                      />
-                                      <Button
-                                        type="primary"
-                                        size="small"
-                                        onClick={() => {
-                                          if (popoverRenameValue.trim()) {
-                                            onManualRenameChapter(chap.chapterNumber, popoverRenameValue);
-                                          }
-                                          setPopoverRenameNum(null);
-                                        }}
-                                      >
-                                        确定
-                                      </Button>
-                                    </div>
-                                  }
-                                >
-                                  <Tooltip title="修改章节名字">
-                                    <Button
-                                      size="small"
-                                      type="text"
-                                      icon={<EditOutlined />}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setPopoverRenameNum(chap.chapterNumber);
-                                        setPopoverRenameValue(chap.title);
-                                      }}
-                                      className="chap-edit-btn"
-                                      style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
-                                    />
-                                  </Tooltip>
-                                </Popover>
-                              ) : (
-                                <Tooltip title="修改章节名字">
-                                  <Button
-                                    size="small"
-                                    type="text"
-                                    icon={<EditOutlined />}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setPopoverRenameNum(chap.chapterNumber);
-                                      setPopoverRenameValue(chap.title);
-                                    }}
-                                    className="chap-edit-btn"
-                                    style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
-                                  />
-                                </Tooltip>
-                              )}
-                              <Tooltip title={`在该章（第 ${chap.chapterNumber} 章）之后插入新章节`}>
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  icon={<PlusOutlined />}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenInsertModal(chap.chapterNumber);
-                                  }}
-                                  className="chap-insert-btn"
-                                  style={{ padding: 0, width: 18, height: 18, fontSize: 11, marginLeft: 2, color: '#595959' }}
-                                />
-                              </Tooltip>
-                              <Tooltip title="删除本章">
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  danger
-                                  icon={<DeleteOutlined />}
-                                  onClick={(e) => onDeleteChapter(e, chap.chapterNumber)}
-                                  className="chap-delete-btn"
-                                  style={{ padding: 0, width: 20, height: 20, fontSize: 12, marginLeft: 2 }}
-                                />
-                              </Tooltip>
-                            </span>
-                          )}
-                        </span>
-                      </div>
+                        chap={chap}
+                        isActive={Number(chap.chapterNumber) === Number(activeChapterNum)}
+                        isDeleteMode={isDeleteMode}
+                        isChecked={isDeleteMode && checkedChaptersSet.has(chap.chapterNumber)}
+                        showVolumeBadge={volumeInfo.parsed}
+                        volumeNumber={chapVol.volumeNumber}
+                        isRenaming={isRenamingThis}
+                        renameValue={isRenamingThis ? popoverRenameValue : ''}
+                        onChapterSelect={handleChapterClick}
+                        onToggleCheck={handleToggleCheckStable}
+                        onToggleSyncStatus={handleToggleSyncStable}
+                        onStartRename={handleStartRenameStable}
+                        onRenameValueChange={setPopoverRenameValue}
+                        onConfirmRename={handleConfirmRenameStable}
+                        onCancelRename={handleCancelRenameStable}
+                        onOpenInsertModal={handleOpenInsertStable}
+                        onDeleteChapter={handleDeleteChapterStable}
+                      />
                     );
                   })}
                 </div>
@@ -1717,6 +1841,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
             >
               <Tabs
                 size="small"
+                activeKey={activeInfoTab}
+                onChange={setActiveInfoTab}
                 items={[
                   {
                     key: 'w',

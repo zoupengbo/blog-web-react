@@ -4,9 +4,11 @@ import {
   ExperimentOutlined,
   BookOutlined,
   FireOutlined,
+  ApartmentOutlined,
 } from '@ant-design/icons';
 import { NovelCorpusStation } from './components/NovelCorpusStation';
 import { WritingRulesStation } from './components/WritingRulesStation';
+import { PlotSkeletonStation } from './components/PlotSkeletonStation';
 import './styles.scss';
 
 const AiNovelLab: React.FC = () => {
@@ -28,6 +30,16 @@ const AiNovelLab: React.FC = () => {
         </span>
       ),
       children: <WritingRulesStation initialGenre={selectedGenreForRules} />,
+    },
+    {
+      key: 'plot_skeletons',
+      label: (
+        <span>
+          <ApartmentOutlined />
+          爆款剧情骨架库
+        </span>
+      ),
+      children: <PlotSkeletonStation />,
     },
     {
       key: 'novels',

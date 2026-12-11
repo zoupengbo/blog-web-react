@@ -803,3 +803,96 @@ export const getAiNovelDetail = async (id: number): Promise<{ code: number; data
 export const getAiNovelChapterContent = async (params: { novelId: number; chapterNumber: number }): Promise<{ code: number; data: any }> => {
   return httpService.get('/ai-novel/chapter-content', { params }) as any;
 };
+
+// ==================== 爆款剧情骨架库 API ====================
+
+export interface PlotSkeletonBeat {
+  step: number;
+  role?: string;
+  goal: string;
+  twistPoint?: string;
+  subplotWeave?: string;
+  hook?: string;
+}
+
+export interface PlotSkeletonItem {
+  id: number;
+  code: string;
+  title: string;
+  layer: 'volume' | 'arc';
+  poolType: 'A_business' | 'B_relationship' | 'C_daily_comedy' | 'D_crisis_twist';
+  poolLabel?: string;
+  genreTags: string[];
+  summary: string;
+  beats: PlotSkeletonBeat[];
+  antiCopyGuard: string;
+  sourceRef?: string;
+  usageCount: number;
+  avgScore: number;
+  status: 'active' | 'disabled';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PlotSkeletonStats {
+  total: number;
+  active: number;
+  volumeCount: number;
+  arcCount: number;
+  byPool: {
+    A_business: number;
+    B_relationship: number;
+    C_daily_comedy: number;
+    D_crisis_twist: number;
+  };
+}
+
+export const getPlotSkeletons = async (params: {
+  layer?: string;
+  poolType?: string;
+  status?: string;
+  genre?: string;
+  keyword?: string;
+} = {}): Promise<{ code: number; data: PlotSkeletonItem[]; stats: PlotSkeletonStats }> => {
+  return httpService.get('/ai-novel/lab/plot-skeletons', { params }) as any;
+};
+
+export const previewPlotSkeletonMix = async (params: {
+  novelId?: number;
+  category?: string;
+  currentChapter?: number;
+  needVolume?: boolean;
+} = {}): Promise<{ code: number; data: any }> => {
+  return httpService.get('/ai-novel/lab/plot-skeletons/preview-mix', { params }) as any;
+};
+
+export const createPlotSkeleton = async (
+  data: Partial<PlotSkeletonItem>
+): Promise<{ code: number; data: PlotSkeletonItem; msg: string }> => {
+  return httpService.post('/ai-novel/lab/plot-skeletons', data) as any;
+};
+
+export const updatePlotSkeleton = async (
+  id: number,
+  data: Partial<PlotSkeletonItem>
+): Promise<{ code: number; data: PlotSkeletonItem; msg: string }> => {
+  return httpService.put(`/ai-novel/lab/plot-skeletons/${id}`, data) as any;
+};
+
+export const togglePlotSkeletonStatus = async (
+  id: number
+): Promise<{ code: number; data: PlotSkeletonItem; msg: string }> => {
+  return httpService.post(`/ai-novel/lab/plot-skeletons/${id}/toggle`) as any;
+};
+
+export const deletePlotSkeleton = async (id: number): Promise<{ code: number; msg: string }> => {
+  return httpService.delete(`/ai-novel/lab/plot-skeletons/${id}`) as any;
+};
+
+export const importPlotSkeletons = async (data: {
+  items: any[];
+  overwriteByCode?: boolean;
+}): Promise<{ code: number; data: any; msg: string }> => {
+  return httpService.post('/ai-novel/lab/plot-skeletons/import', data) as any;
+};
+

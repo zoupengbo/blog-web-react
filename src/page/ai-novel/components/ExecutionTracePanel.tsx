@@ -308,20 +308,26 @@ export const ExecutionTracePanel: React.FC<ExecutionTracePanelProps> = ({
     }
   }, [novelId, httpService, setPromptLogs]);
 
-  // 切换小说时重置本地运行缓存并全量拉取最新 30 条轨迹
+  // 切换小说时重置本地运行缓存，并延迟拉取历史轨迹与旧日志，避免阻塞编辑器首屏渲染
   useEffect(() => {
     setPersistedRunsMap({});
     setTruncationByKey({});
     setSelectedTraceId(null);
     if (!novelId) return;
-    fetchExecutionTraces();
-    fetchPromptLogsForLegacy();
+    const timer = window.setTimeout(() => {
+      fetchExecutionTraces();
+      fetchPromptLogsForLegacy();
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, [novelId, fetchExecutionTraces, fetchPromptLogsForLegacy]);
 
-  // 切换章节时确保历史章节也能及时拉到专属追踪记录
+  // 切换章节时增加 300ms 防抖，避免快速点击目录时并发刷爆追踪接口
   useEffect(() => {
     if (!novelId || !activeChapterNum) return;
-    fetchExecutionTraces(activeChapterNum);
+    const timer = window.setTimeout(() => {
+      fetchExecutionTraces(activeChapterNum);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [novelId, activeChapterNum, fetchExecutionTraces]);
 
   // 外部生成完成或显式刷新信号触发

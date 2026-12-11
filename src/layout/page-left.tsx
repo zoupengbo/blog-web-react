@@ -48,8 +48,27 @@ const PageLeft: React.FC = () => {
     defaultOpenKeys
   } = useNavigation();
 
+  // 受控管理展开的子菜单：侧边栏收起态（collapsed=true）初始化必须为空数组，
+  // 防止 Antd Menu 在 inlineCollapsed 模式下把 defaultOpenKeys 自动渲染成右侧悬浮弹层遮挡业务内容
+  const [openKeys, setOpenKeys] = React.useState<string[]>(() => (collapsed ? [] : defaultOpenKeys));
+
+  React.useEffect(() => {
+    if (collapsed) {
+      setOpenKeys([]);
+    } else {
+      setOpenKeys(defaultOpenKeys);
+    }
+  }, [collapsed, defaultOpenKeys]);
+
   const handleMenuClick: MenuProps["onClick"] = (e) => {
     navigate(e.key);
+    if (collapsed) {
+      setOpenKeys([]);
+    }
+  };
+
+  const handleOpenChange: MenuProps["onOpenChange"] = (keys) => {
+    setOpenKeys(keys);
   };
 
   const toggleCollapsed = () => {
@@ -63,7 +82,8 @@ const PageLeft: React.FC = () => {
       <div className="sidebar-menu">
         <Menu
           selectedKeys={[currentPath]}
-          defaultOpenKeys={defaultOpenKeys}
+          openKeys={openKeys}
+          onOpenChange={handleOpenChange}
           onClick={handleMenuClick}
           mode="inline"
           theme="light"

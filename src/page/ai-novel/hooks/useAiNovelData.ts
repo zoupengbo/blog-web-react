@@ -20,6 +20,8 @@ export const useAiNovelData = (
   const [draftOutline, setDraftOutline] = useState<NovelOutline | null>(null);
   const [chosenIdea, setChosenIdea] = useState<Idea | null>(null);
   const latestLoadChapterReqRef = useRef<number>(0);
+  // 章节正文轻量内存缓存：key 为 `${novelId}:${chNum}`，支持回切已阅章节 0ms 秒出
+  const chapterContentCacheRef = useRef<Map<string, string>>(new Map());
 
   const extractChapterContent = (value: any): string => {
     if (typeof value === 'string') return value;
@@ -47,7 +49,14 @@ export const useAiNovelData = (
 
   const loadChapterContent = async (novelId: number, chNum: number) => {
     const reqId = ++latestLoadChapterReqRef.current;
-    setChapterContent('');
+    const cacheKey = `${novelId}:${chNum}`;
+    const cachedText = chapterContentCacheRef.current.get(cacheKey);
+    if (cachedText !== undefined) {
+      // 命中缓存先秒出正文，消除白屏等待感
+      setChapterContent(cachedText);
+    } else {
+      setChapterContent('');
+    }
     try {
       const resContent: any = await httpService.get(`/ai-novel/chapter-content?novelId=${novelId}&chapterNumber=${chNum}&_t=${Date.now()}`);
       if (reqId !== latestLoadChapterReqRef.current) {
@@ -55,42 +64,47 @@ export const useAiNovelData = (
       }
       if (resContent.code === 200 && resContent.data) {
         const text = extractChapterContent(resContent.data);
-        setChapterContent(text);
+        chapterContentCacheRef.current.set(cacheKey, text);
+        // 仅在文本与缓存不同时再触发 setChapterContent，避免多余重渲染
+        if (text !== cachedText) {
+          setChapterContent(text);
+        }
         if (text && text.trim()) {
           setSelectedOutline((prev: any) => {
             if (!prev) return prev;
             const currentList = Array.isArray(prev.chaptersOutline) ? prev.chaptersOutline : [];
-            const exists = currentList.some((c: any) => parseInt(c.chapterNumber, 10) === parseInt(chNum as any, 10));
-            let newChapters;
-            if (!exists) {
-              newChapters = [
-                ...currentList,
-                {
-                  chapterNumber: chNum,
-                  title: resContent.data.title || `第 ${chNum} 章`,
-                  outline: '',
-                  status: 'completed',
-                  wordCount: text.length
-                }
-              ].sort((a: any, b: any) => (parseInt(a.chapterNumber, 10) || 0) - (parseInt(b.chapterNumber, 10) || 0));
-            } else {
-              newChapters = currentList.map((c: any) =>
-                parseInt(c.chapterNumber, 10) === parseInt(chNum as any, 10)
-                  ? { ...c, status: 'completed', wordCount: text.length }
-                  : c
-              );
+            const targetIdx = currentList.findIndex((c: any) => parseInt(c.chapterNumber, 10) === parseInt(chNum as any, 10));
+            // 仅当章节缺失或 status/wordCount 实际发生变化时才重建 chaptersOutline，彻底杜绝切章引发的全目录级联重渲染
+            if (targetIdx >= 0) {
+              const target = currentList[targetIdx];
+              if (target.status === 'completed' && Number(target.wordCount) === text.length) {
+                return prev;
+              }
+              const newChapters = currentList.slice();
+              newChapters[targetIdx] = { ...target, status: 'completed', wordCount: text.length };
+              return { ...prev, chaptersOutline: newChapters };
             }
+            const newChapters = [
+              ...currentList,
+              {
+                chapterNumber: chNum,
+                title: resContent.data.title || `第 ${chNum} 章`,
+                outline: '',
+                status: 'completed',
+                wordCount: text.length
+              }
+            ].sort((a: any, b: any) => (parseInt(a.chapterNumber, 10) || 0) - (parseInt(b.chapterNumber, 10) || 0));
             return {
               ...prev,
               chaptersOutline: newChapters
             };
           });
         }
-      } else {
+      } else if (cachedText === undefined) {
         setChapterContent('');
       }
     } catch (e) {
-      if (reqId === latestLoadChapterReqRef.current) {
+      if (reqId === latestLoadChapterReqRef.current && cachedText === undefined) {
         setChapterContent('');
       }
     }
@@ -101,6 +115,8 @@ export const useAiNovelData = (
     try {
       const res: any = await httpService.get(`/ai-novel/detail/${novelId}?_t=${Date.now()}`);
       if (res.code === 200 && res.data && res.data.novel) {
+        // 切换/重进小说时清空内存缓存，防止跨会话读取到过期章节文本
+        chapterContentCacheRef.current.clear();
         setSelectedNovel(res.data.novel);
         const rawOutline = res.data.outline || EMPTY_OUTLINE;
         const formattedOutline = {
@@ -124,8 +140,6 @@ export const useAiNovelData = (
         const activeChapter = chOutline.find((c: any) => c.chapterNumber === activeNum);
         setIntervention(activeChapter?.interventionPrompt || '');
 
-        await loadChapterContent(novelId, activeNum);
-
         const savedBookId = localStorage.getItem(`fanqie_book_id_${novelId}`) || '';
         let savedBookName = localStorage.getItem(`fanqie_book_name_${novelId}`) || '';
         if (!savedBookName || savedBookName.includes('权路通天') || savedBookName.includes('市委办') || savedBookName !== res.data.novel.title) {
@@ -135,7 +149,9 @@ export const useAiNovelData = (
         setFanqieBookId(savedBookId);
         setFanqieBookName(savedBookName);
 
+        // detail 就绪后立即切入编辑器视图，正文异步加载不阻塞首屏跳转
         setView('editor');
+        void loadChapterContent(novelId, activeNum);
       } else {
         localStorage.removeItem('last_selected_novel_id');
         localStorage.removeItem('last_active_chapter_num');
