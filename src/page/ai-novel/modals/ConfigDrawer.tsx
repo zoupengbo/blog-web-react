@@ -66,12 +66,12 @@ const PROVIDER_TEMPLATES = [
     color: 'gold'
   },
   {
-    name: 'Gemini 3.8 Flash (本地 Antigravity)',
+    name: 'Gemini 4 Neon Medium (本地 Antigravity)',
     baseUrl: 'http://127.0.0.1:8045/v1',
-    modelName: 'gemini-3.8-flash-high',
+    modelName: 'gemini-4-neon-medium',
     temperature: 1.0,
     maxTokens: 65536,
-    tag: '思考模型建议 temp=1.0 / 思考+输出共享 65536 上限',
+    tag: 'Gemini 4 新一代高能写作 / 思考+输出共享 65536 上限',
     color: 'volcano'
   },
   {
