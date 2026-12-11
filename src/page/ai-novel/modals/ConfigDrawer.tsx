@@ -164,15 +164,17 @@ export const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
       width={460}
       className="config-drawer"
       rootClassName={`novel-themed-drawer paper-theme-${paperTheme}`}
+      bodyStyle={{ overflowX: 'hidden' }}
     >
       {/* 1. 顶部预设选择与快速切换 */}
       <Card
         size="small"
         style={{
           borderRadius: 8,
-          marginBottom: 16
+          marginBottom: 16,
+          overflow: 'hidden'
         }}
-        bodyStyle={{ padding: 12 }}
+        bodyStyle={{ padding: 12, overflow: 'hidden' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: '#ffd666', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -183,7 +185,7 @@ export const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
             size="small"
             type="primary"
             icon={<PlusOutlined />}
-            style={{ fontSize: 11 }}
+            style={{ fontSize: 11, flexShrink: 0 }}
             onClick={() => {
               setNewPresetName('');
               setIsNewPresetModalOpen(true);
@@ -194,12 +196,13 @@ export const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
         </div>
 
         {configPresets.length > 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0 }}>
             <Select
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: 0, width: 0 }}
               value={currentActiveId}
               onChange={(newId) => onSwitchPreset && onSwitchPreset(newId)}
               popupMatchSelectWidth={false}
+              dropdownStyle={{ maxWidth: 420 }}
               placeholder="选择已保存的模型预设"
               optionLabelProp="label"
             >
@@ -210,9 +213,11 @@ export const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
                     key={preset.id}
                     value={preset.id}
                     label={
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <span style={{ fontWeight: 600 }}>{preset.name || `预设 #${preset.id}`}</span>
-                        <Tag style={{ margin: 0, fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, maxWidth: '100%', minWidth: 0, overflow: 'hidden' }}>
+                        <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
+                          {preset.name || `预设 #${preset.id}`}
+                        </span>
+                        <Tag style={{ margin: 0, fontSize: 10, padding: '0 4px', lineHeight: '16px', flexShrink: 0, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {preset.modelName || '默认模型'}
                         </Tag>
                       </div>
